@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YourBaby</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { background: #0d0d16; color: #fff; height: 100vh; display: flex; flex-direction: column; }
+    header { background: #171728; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #282842; }
+    header .title h1 { font-size: 18px; color: #ff5c93; }
+    header .title p { font-size: 11px; color: #8cffa3; }
+    .persona-bar { display: flex; gap: 8px; overflow-x: auto; padding: 10px; background: #121220; border-bottom: 1px solid #23233b; }
+    .persona-bar::-webkit-scrollbar { display: none; }
+    .chip { padding: 7px 14px; border-radius: 20px; background: #202036; color: #ddd; white-space: nowrap; font-size: 13px; cursor: pointer; }
+    .chip.active { background: #ff4d8d; color: #fff; font-weight: 600; }
+    #chat { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .msg { max-width: 82%; padding: 10px 13px; border-radius: 14px; font-size: 14px; line-height: 1.45; }
+    .user { align-self: flex-end; background: #ff4d8d; color: #fff; border-bottom-right-radius: 4px; }
+    .bot { align-self: flex-start; background: #202036; color: #f5f5f5; border-bottom-left-radius: 4px; }
+    .voice-note { margin-top: 8px; display: flex; align-items: center; gap: 8px; background: #2f2f52; padding: 6px 12px; border-radius: 18px; border: none; color: #ff9bc0; font-size: 12px; cursor: pointer; }
+    .status { align-self: flex-start; font-size: 12px; color: #aaa; padding: 4px 10px; }
+    .input-bar { display: flex; gap: 8px; padding: 10px; background: #171728; border-top: 1px solid #282842; }
+    input { flex: 1; padding: 12px 14px; border-radius: 24px; border: none; background: #262640; color: #fff; outline: none; font-size: 14px; }
+    button.icon { width: 44px; height: 44px; border-radius: 50%; border: none; background: #ff4d8d; color: #fff; font-size: 18px; cursor: pointer; }
+    button.mic.listening { background: #00d26a; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <h1 id="activeName">Arohi</h1>
+      <p id="activeStatus">online</p>
+    </div>
+    <span style="font-size:12px;color:#888;">YourBaby</span>
+  </header>
+
+  <div class="persona-bar" id="personas"></div>
+  <div id="chat"></div>
+
+  <div class="input-bar">
+    <button class="icon mic" id="micBtn" title="Speak">🎤</button>
+    <input id="msgInput" placeholder="Message ya bolkar bhejo..." />
+    <button class="icon" id="sendBtn" title="Send">➤</button>
+  </div>
+
+  <script>
+    // Render deploy hone ke baad apna backend URL yahan daalna
+    const API_URL = "https://yourbaby-backend.onrender.com";
+
+    let activePersona = "arohi";
+    let histories = {};
+    let personaMap = {};
+
+    const personasEl = document.getElementById("personas");
+    const chatEl = document.getElementById("chat");
+    const inputEl = document.getElementById("msgInput");
+    const activeNameEl = document.getElementById("activeName");
+    const activeStatusEl = document.getElementById("activeStatus");
+    const micBtn = document.getElementById("micBtn");
+
+    async function loadPersonas() {
+      try {
+        const res = await fetch(`${API_URL}/personas`);
+        const list = await res.json();
+        personasEl.innerHTML = "";
+        list.forEach(p => {
+          personaMap[p.id] = p;
+          const div = document.createElement("div");
+          div.className = "chip" + (p.id === activePersona ? " active" : "");
+          div.textContent = p.name;
+          div.onclick = () => {
+            activePersona = p.id;
+            activeNameEl.textContent = p.name;
+            activeStatusEl.textContent = p.bio;
+            document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+            div.classList.add("active");
+            renderChat();
+          };
+          personasEl.appendChild(div);
+        });
+        if (personaMap[activePersona]) {
+          activeStatusEl.textContent = personaMap[activePersona].bio;
+        }
+      } catch (e) {
+        chatEl.innerHTML = '<div class="status">Backend connect nahi hua. API_URL check karo.</div>';
+      }
+    }
+
+    function renderChat() {
+      chatEl.innerHTML = "";
+      (histories[activePersona] || []).forEach(m => {
+        addBubble(m.role === "user" ? "user" : "bot", m.content, m.audio);
+      });
+    }
+
+    function addBubble(type, text, audioB64) {
+      const div = document.createElement("div");
+      div.className = `msg ${type}`;
+      div.textContent = text;
+
+      if (type === "bot" && audioB64) {
+        const btn = document.createElement("button");
+        btn.className = "voice-note";
+        const audio = new Audio("data:audio/mp3;base64," + audioB64);
+        btn.textContent = "▶ Voice note";
+        audio.onloadedmetadata = () => {
+          const sec = Math.max(1, Math.round(audio.duration));
+          btn.textContent = `▶ Voice note (0:${sec < 10 ? "0" + sec : sec})`;
+        };
+        btn.onclick = () => {
+          if (audio.paused) {
+            audio.play();
+            btn.textContent = "⏸ Playing...";
+          } else {
+            audio.pause();
+            btn.textContent = "▶ Resume";
+          }
+        };
+        audio.onended = () => {
+          const sec = Math.max(1, Math.round(audio.duration));
+          btn.textContent = `▶ Voice note (0:${sec < 10 ? "0" + sec : sec})`;
+        };
+        div.appendChild(btn);
+      }
+
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    async function sendMessage(text) {
+      const msg = (text || inputEl.value).trim();
+      if (!msg) return;
+      inputEl.value = "";
+      histories[activePersona] = histories[activePersona] || [];
+      addBubble("user", msg);
+      histories[activePersona].push({ role: "user", content: msg });
+
+      activeStatusEl.textContent = "recording voice note...";
+
+      try {
+        const res = await fetch(`${API_URL}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            persona_id: activePersona,
+            message: msg,
+            history: histories[activePersona].slice(-6),
+            voice: true
+          })
+        });
+        const data = await res.json();
+        if (data.reply) {
+          histories[activePersona].push({ role: "assistant", content: data.reply, audio: data.audio });
+          addBubble("bot", data.reply, data.audio);
+          if (data.audio) {
+            new Audio("data:audio/mp3;base64," + data.audio).play().catch(() => {});
+          }
+        } else {
+          addBubble("bot", data.error || "Reply nahi mila.");
+        }
+      } catch (e) {
+        addBubble("bot", "Server se connect nahi hua. Thodi der baad try karo.");
+      } finally {
+        activeStatusEl.textContent = (personaMap[activePersona] && personaMap[activePersona].bio) || "online";
+      }
+    }
+
+    document.getElementById("sendBtn").onclick = () => sendMessage();
+    inputEl.addEventListener("keydown", e => { if (e.key === "Enter") sendMessage(); });
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      const recog = new SpeechRecognition();
+      recog.lang = "hi-IN";
+      recog.onstart = () => micBtn.classList.add("listening");
+      recog.onend = () => micBtn.classList.remove("listening");
+      recog.onresult = e => sendMessage(e.results[0][0].transcript);
+      micBtn.onclick = () => recog.start();
+    } else {
+      micBtn.onclick = () => alert("Is browser/WebView mein voice input support nahi hai.");
+    }
+
+    loadPersonas();
+  </script>
+</body>
+</html>
